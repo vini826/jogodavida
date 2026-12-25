@@ -31,11 +31,20 @@
 
 ## Falta só
 
-- **Vercel**: cadastrar `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`
-  com os mesmos valores do `.env.local` e fazer deploy (importar o
-  repo, framework Vite). O conector da Vercel está configurado e logado
-  na Musa, mas as ferramentas dele não entraram nesta sessão — conversa
-  nova com ele ativo destrava a publicação assistida.
+- **Vercel** ✅ feito via GitHub (como pedido): repo
+  [vini826/jogodavida](https://github.com/vini826/jogodavida) criado e
+  enviado; projeto `vini826s-projects/jogodavida` criado pelo CLI já
+  **conectado ao GitHub** (push na `main` = deploy automático), env do
+  Supabase cadastradas em Production, deploy Ready em
+  https://jogodavida.vercel.app.
+  **Falta só o DNS do subdomínio** (a zona está no Registro.br —
+  nameservers `b/c.sec.dns.br`): criar o registro
+  `CNAME jogodavida → 50391847dd79f188.vercel-dns-017.com`
+  em `vchiabai.com.br`. O domínio já está adicionado ao projeto na
+  Vercel; assim que o CNAME propagar, `vercel domains verify
+  jogodavida.vchiabai.com.br` fica verde e o app responde em
+  https://jogodavida.vchiabai.com.br. (Esta conta Hostinger não tem
+  `vchiabai.com.br` — só triunfoautogroup.com e cnw.online.)
 
 > Plano Free pode pausar o projeto após ~7 dias sem uso: restaure no
 > painel antes da partida; as salas salvas continuam no banco.
