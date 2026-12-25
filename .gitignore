@@ -6,3 +6,7 @@ dist/
 *.tsbuildinfo
 .hostinger/
 NVIDIA Corporation/
+
+.vercel
+.env*
+.vercel/
