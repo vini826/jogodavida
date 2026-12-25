@@ -5,7 +5,7 @@ export function WheelDisplay({ value, spinning }: { value: number | null; spinni
   return (
     <div
       className={`spin-display ${value !== null && !spinning ? 'pop' : ''}`}
-      style={{ background: value ? ROULETTE_COLORS[value] : '#9db8a4' }}
+      style={{ backgroundColor: value ? ROULETTE_COLORS[value] : '#9db8a4' }}
       aria-live="polite"
     >
       {value ?? '?'}

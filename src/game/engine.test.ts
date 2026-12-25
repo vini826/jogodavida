@@ -544,6 +544,78 @@ describe("spec 3.3: profissão inicial por caminho", () => {
   });
 });
 
+describe("refino) prévia de destino nas bifurcações", () => {
+  function captureFork(s: GameState, roll: number, choose: (options: string[]) => string) {
+    let preview: Array<import("./types").ForkOptionPreview> | undefined;
+    let stepsRemaining: number | undefined;
+    const policy: AutoDecide = (d, rng) => {
+      if (d.kind === "fork" && preview === undefined) {
+        preview = [...(d.preview ?? [])];
+        stepsRemaining = d.stepsRemaining;
+        return choose(d.options);
+      }
+      return defaultAutoDecide(d, rng);
+    };
+    const r = applyTurn(s, "p1", roll, rngDie(5), { autoDecide: policy });
+    return { r, preview: preview ?? [], stepsRemaining };
+  }
+
+  it("S1 com giro 8: prévia de cada caminho bate com o pouso real (incl. profissão+andar)", () => {
+    for (const opt of ["N1", "F1"]) {
+      const s = newGame();
+      const { r, preview, stepsRemaining } = captureFork(s, 8, () => opt);
+      expect(stepsRemaining).toBe(7);
+      const pv = preview.find((x) => x.option === opt)!;
+      expect(pv).toBeTruthy();
+      expect(pv.landingTexto).toBe(getSpace(pv.landingId).texto);
+      expect(P(r.state).pos).toBe(pv.landingId);
+    }
+    const neg = captureFork(newGame(), 8, () => "N1").preview;
+    expect(neg.find((x) => x.option === "N1")!.landingId).toBe("T3");
+    const fac = captureFork(newGame(), 8, () => "F1").preview;
+    const pvF = fac.find((x) => x.option === "F1")!;
+    expect(pvF.viaProfissao).toBe("Médico");
+    expect(pvF.landingId).toBe("T1");
+  });
+
+  it("T35: prévia distingue Rota A da Rota B", () => {
+    const s1 = place(newGame(), "p1", "T34");
+    const a = captureFork(s1, 2, () => "A1");
+    expect(a.preview.find((x) => x.option === "A1")!.landingId).toBe("A1");
+    expect(a.preview.find((x) => x.option === "B1")!.landingId).toBe("B1");
+    expect(P(a.r.state).pos).toBe("A1");
+  });
+
+  it("U23 terminando exatamente no IMPEDIDO: opção X1 bloqueada e pouso em U24", () => {
+    const s1 = place(newGame(), "p1", "U22", { money: 500000 });
+    const { r, preview, stepsRemaining } = captureFork(s1, 2, () => "X1");
+    expect(stepsRemaining).toBe(1);
+    const pvX = preview.find((x) => x.option === "X1")!;
+    expect(pvX.blocked).toBe(true);
+    expect(pvX.landingId).toBe("U24");
+    expect(P(r.state).pos).toBe("U24");
+  });
+
+  it("U23 passando pelo IMPEDIDO: atalho livre, pouso em X2", () => {
+    const s1 = place(newGame(), "p1", "U22", { money: 500000 });
+    const { r, preview } = captureFork(s1, 3, () => "X1");
+    const pvX = preview.find((x) => x.option === "X1")!;
+    expect(pvX.blocked).toBeFalsy();
+    expect(pvX.landingId).toBe("X2");
+    expect(P(r.state).pos).toBe("X2");
+  });
+
+  it("prévia avisa casa ocupada empurrando para a próxima livre", () => {
+    const s = newGame();
+    place(s, "p1", "S0");
+    place(s, "p2", "F2");
+    const { preview } = captureFork(s, 3, () => "F1");
+    const pv = preview.find((x) => x.option === "F1")!;
+    expect(pv.landingId).toBe("F3");
+    expect(pv.occupiedPush).toBe(true);
+  });
+});
+
 describe("simulate", () => {
   it("runSimulation termina uma partida automática de 2 jogadores", () => {
     const sum = runSimulation({ players: 2, games: 1, seed: 7, maxTurnsPerGame: 100000 });

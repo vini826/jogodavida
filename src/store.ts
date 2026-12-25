@@ -5,6 +5,21 @@ export interface LedgerEntry { id: string; delta: number; label: string; turn: n
 export interface FeedItem { id: string; text: string; color: string; ts: number; }
 export interface Bet { n: number; amount: number; }
 
+/** Narração pública da última rodada: roleta, caminho e efeitos — sem saldos nem cartas. */
+export interface TurnNarration {
+  id: string;
+  playerId: string;
+  name: string;
+  color: string;
+  roll: number | null;
+  fromPos: string;
+  toPos: string | null;
+  toTexto: string | null;
+  path: string[];
+  lines: string[];
+  ts: number;
+}
+
 export interface Room {
   code: string;
   createdAt: number;
@@ -24,6 +39,8 @@ export interface Room {
   /** Supabase (quando configurado): id da sala e dos assentos por ordem. */
   salaId?: string;
   jogadorIds?: string[];
+  /** última rodada narrada para todos os aparelhos e para a TV */
+  lastTurn?: TurnNarration | null;
 }
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
@@ -93,6 +110,7 @@ export function pushSnapshot(room: Room) {
   const snap = JSON.stringify({
     game: room.game, turnIdx: room.turnIdx, ledger: room.ledger, feed: room.feed,
     bets: room.bets, flags: room.flags, finished: room.finished, winnerText: room.winnerText,
+    lastTurn: room.lastTurn ?? null,
   });
   room.history = [...room.history.slice(-49), snap];
 }
@@ -103,6 +121,7 @@ export function popSnapshot(room: Room): boolean {
   const s = JSON.parse(snap);
   room.game = s.game; room.turnIdx = s.turnIdx; room.ledger = s.ledger; room.feed = s.feed;
   room.bets = s.bets; room.flags = s.flags; room.finished = s.finished; room.winnerText = s.winnerText;
+  room.lastTurn = s.lastTurn ?? null;
   room.history = room.history.slice(0, -1);
   return true;
 }

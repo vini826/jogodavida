@@ -87,3 +87,27 @@ críticos frescos com entrada real, hash do build).
 | Simulação 1.000 partidas | ✅ 1000/1000 |
 | Supabase dedicado aplicado | ❌ bloqueado (MCP sem permissão de criar) — `SUPABASE-SETUP.md` |
 | Débito de apostas/duplo toque | ✅ coberto por design (recálculo especulativo) + testes |
+
+## Refino pedido pelo usuário (narração + bifurcações + TV 3D-ish + visual do celular)
+
+- **Critico solo (small mode, waiver de critic fresco nesta rodada):** passei
+  pelos prints reais `r1-fork`, `r2-narracao-B`, `r3-tv-andando`, `r4-tv-pouso`
+  e `r5-tv-overview` (em `%TEMP%\jdv-play-1d84c43f\`).
+  - Pontos confirmados: prévia de destino legível nas duas opções da
+    bifurcação inicial com pílula colorida da casa; narração da rodada no
+    celular de quem não jogou; na TV, carro andando casa a casa com câmera
+    seguindo, zoom de pouso na casa e roleta com o número.
+  - Defeitos achados e corrigidos nesta passada: contraste da pílula
+    verde/laranja; rótulo de rota atrás das casas; enquadramento da TV
+    cortando a fileira final (proporção fixa do mapa no CSS resolveu).
+  - Restante aceito: mapa inteiro em visão geral tem casas pequenas de
+    propósito — a leitura fina acontece no zoom da rodada; casas de profissão
+    na prévia assumem os passos extras (`viaProfissao`), bifurcações
+    seguintes usam a política padrão do motor.
+- **E2E online (2 celulares + TV, build final):** sala criada, segundo
+  aparelho entrou, giro caiu na bifurcação S1 com prévia batendo com o pouso
+  real nos dois caminhos testados (Faculdade→T1 via Artista; Faculdade→F6),
+  narração `Ana jogou · giro N` apareceu no aparelho B, TV animou a rodada
+  sem mostrar saldos, zero erro de página.
+- **Testes:** `npm test` → **71/71** (64 motor/sync anteriores + 5 de prévia
+  de bifurcação + 2 de narração pública/desfazer); `tsc -b` limpo; build ok.

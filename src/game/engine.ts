@@ -52,12 +52,12 @@ import {
   START_ID, TOLL_SPACE_ID, backwardPredecessor, getSpace, isMulti, proxOf, shortestPathLength,
 } from "./board";
 import type {
-  ApplyTurnOptions, AutoDecide, BoardEffect, GameEvent, GameState, OfertaItem,
+  ApplyTurnOptions, AutoDecide, BoardEffect, ForkOptionPreview, GameEvent, GameState, OfertaItem,
   PayObligatoryOptions, PendingDecision, Player, PlayerId, PromissoryNote, Rng, SeguroTipo,
   TurnResult, WealthCard, WealthTipo,
 } from "./types";
 
-export type { ApplyTurnOptions, AutoDecide, GameEvent, GameState, PendingDecision, Player, PlayerId, Rng, TurnResult, WealthCard };
+export type { ApplyTurnOptions, AutoDecide, ForkOptionPreview, GameEvent, GameState, PendingDecision, Player, PlayerId, Rng, TurnResult, WealthCard };
 
 export function seededRng(seed: number): Rng {
   let a = seed >>> 0 || 1;
@@ -179,19 +179,21 @@ export function createGame(names: string[], rng: Rng): GameState {
     wealthDeck: createWealthDeck(rng), noteCounter: 0, turnCount: 0,
   };
 }
+function defaultForkChoice(at: string, options: string[]): string {
+  void at;
+  // menor caminho restante até a casa de reconvergência mais próxima adiante:
+  // usa distância até o fim comum conhecido (U31 p/ o fork U23; T1 p/ S1)
+  let best = options[0]; let bestD = Infinity;
+  for (const o of options) {
+    const cand = [shortestPathLength(o, "U31"), shortestPathLength(o, "T1")].filter((x) => x >= 0);
+    const dist = cand.length ? Math.min(...cand) : Infinity;
+    if (dist < bestD) { bestD = dist; best = o; }
+  }
+  return best;
+}
 export const defaultAutoDecide: AutoDecide = (d, rng) => {
   switch (d.kind) {
-    case "fork": {
-      // menor caminho restante até a casa de reconvergência mais próxima adiante:
-      // usa distância até o fim comum conhecido (U31 p/ o fork U23; T1 p/ S1)
-      let best = d.options[0]; let bestD = Infinity;
-      for (const o of d.options) {
-        const cand = [shortestPathLength(o, "U31"), shortestPathLength(o, "T1")].filter((x) => x >= 0);
-        const dist = cand.length ? Math.min(...cand) : Infinity;
-        if (dist < bestD) { bestD = dist; best = o; }
-      }
-      return best;
-    }
+    case "fork": return defaultForkChoice(d.at, d.options);
     case "prof_extra": case "girar_de_novo": case "casamento": case "casa_andar1": return true;
     case "oferta": return true;
     case "bolsa": return true;
@@ -461,11 +463,73 @@ function resolveLanding(s: GameState, p: Player, ctx: Ctx, pagamentoAlreadyPaid:
 }
 
 // ---------- movimento para frente ----------
-function chooseNext(s: GameState, p: Player, ctx: Ctx): string {
+/**
+ * Prévia do destino de cada opção de bifurcação, dados os passos que restam
+ * NESTE movimento (inclui o passo para a própria opção). Bifurcações seguintes
+ * são resolvidas pela política padrão; pouso em profissão soma o andar extra;
+ * PARE interrompe; casa ocupada empurra até a livre; terminar exatamente no
+ * IMPEDIDO marca `blocked` e cai em U24 (spec 3.16).
+ */
+export function previewForkOptions(s: GameState, p: Player, options: string[], stepsRemaining: number): ForkOptionPreview[] {
+  const nextAfter = (pos: string): string => {
+    const px = proxOf(pos);
+    if (px.length === 0) return pos;
+    if (px.length === 1) return px[0];
+    return defaultForkChoice(pos, px);
+  };
+  return options.map((option) => {
+    let pos = option;
+    let left = Math.max(0, stepsRemaining - 1);
+    let stoppedEarly = false;
+    let blocked = false;
+    let viaProfissao: string | undefined;
+    let occupiedPush = false;
+    let profRounds = 0;
+    for (let guard = 0; guard < 300; guard++) {
+      if (left > 0) {
+        if (getSpace(pos).pare) { stoppedEarly = true; break; }
+        const nx = nextAfter(pos);
+        if (nx === pos) break;
+        pos = nx; left--;
+        continue;
+      }
+      if (pos === IMPEDIDO_SPACE_ID) { blocked = true; pos = IMPEDIDO_DEST_ID; }
+      let pushGuard = 0;
+      while (occupiedByOther(s, pos, p.id) && pushGuard++ < 300) {
+        occupiedPush = true;
+        const nx = nextAfter(pos);
+        if (nx === pos) break;
+        pos = nx;
+        if (getSpace(pos).pare) { stoppedEarly = true; break; }
+        if (pos === IMPEDIDO_SPACE_ID) { blocked = true; pos = IMPEDIDO_DEST_ID; }
+      }
+      if (stoppedEarly) break;
+      const prof = getSpace(pos).ef.find((e) => e.t === "prof");
+      if (prof && prof.t === "prof" && prof.andar > 0 && profRounds++ < 4) {
+        viaProfissao = prof.nome;
+        left = prof.andar;
+        continue;
+      }
+      break;
+    }
+    return {
+      option,
+      landingId: pos,
+      landingTexto: getSpace(pos).texto,
+      stepsPlanned: stepsRemaining,
+      stoppedEarly,
+      blocked: blocked || undefined,
+      blockedNote: blocked ? `Terminaria no IMPEDIDO — o carro vai para ${IMPEDIDO_DEST_ID} (Expedição ao Polo Norte).` : undefined,
+      viaProfissao,
+      occupiedPush: occupiedPush || undefined,
+    };
+  });
+}
+function chooseNext(s: GameState, p: Player, ctx: Ctx, stepsRemaining = 1): string {
   const options = proxOf(p.pos);
   if (options.length === 0) return p.pos;
   if (options.length === 1) return options[0];
-  const c = decide(ctx, { kind: "fork", playerId: p.id, at: p.pos, options: [...options] });
+  const c = decide(ctx, { kind: "fork", playerId: p.id, at: p.pos, options: [...options], stepsRemaining, preview: previewForkOptions(s, p, options, stepsRemaining) });
   const chosen = String(c ?? options[0]);
   const picked = options.includes(chosen) ? chosen : options[0];
   // spec 3.3: Negócios já sai como Assistente ($12.000) mesmo sem parar em N2
@@ -476,8 +540,8 @@ function chooseNext(s: GameState, p: Player, ctx: Ctx): string {
   return picked;
 }
 /** 1 passo à frente aplicando efeitos de passagem (pagamento/bolsa/pedágio). Retorna "pare" se parou num PARE. */
-function stepForward(s: GameState, p: Player, ctx: Ctx, isFinalPlanned: boolean, paidPagamento: Set<string>): "moved" | "pare" {
-  const next = chooseNext(s, p, ctx);
+function stepForward(s: GameState, p: Player, ctx: Ctx, isFinalPlanned: boolean, paidPagamento: Set<string>, stepsRemaining = 1): "moved" | "pare" {
+  const next = chooseNext(s, p, ctx, stepsRemaining);
   if (next === p.pos) return "moved";
   p.pos = next; ctx.stepsTraveled++;
   if (ctx.stepsTraveled > 10000) throw new Error("Trava de passos excedida no turno");
@@ -510,7 +574,7 @@ function moveForward(s: GameState, p: Player, steps: number, ctx: Ctx, rollForTh
   let stoppedAtPare = false;
   for (let i = 1; i <= steps; i++) {
     const isFinal = i === steps;
-    if (stepForward(s, p, ctx, isFinal, paidPagamento) === "pare") { stoppedAtPare = true; break; }
+    if (stepForward(s, p, ctx, isFinal, paidPagamento, steps - i + 1) === "pare") { stoppedAtPare = true; break; }
     if (p.pos === IMPEDIDO_SPACE_ID && isFinal) { impedidoTeleportResolve(s, p, ctx); return; }
     if (proxOf(p.pos).length === 0) break; // M4
   }

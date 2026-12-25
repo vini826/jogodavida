@@ -98,8 +98,24 @@ export type BoardJsonData = typeof boardJson;
 // ---- decisões interativas / política automática ----
 export type DecisionChoice = string | number | boolean;
 
+export interface ForkOptionPreview {
+  option: SpaceId;
+  landingId: SpaceId;
+  landingTexto: string;
+  stepsPlanned: number;
+  /** parou num PARE antes de gastar os passos */
+  stoppedEarly: boolean;
+  /** terminaria exatamente no IMPEDIDO (X1): o carro é desviado para U24 */
+  blocked?: boolean;
+  blockedNote?: string;
+  /** pouso numa profissão que disparou o andar extra */
+  viaProfissao?: string;
+  /** casa de pouso ocupada: empurra até a próxima livre */
+  occupiedPush?: boolean;
+}
+
 export type PendingDecision =
-  | { kind: "fork"; playerId: PlayerId; at: SpaceId; options: SpaceId[] }
+  | { kind: "fork"; playerId: PlayerId; at: SpaceId; options: SpaceId[]; stepsRemaining?: number; preview?: ForkOptionPreview[] }
   | { kind: "prof_extra"; playerId: PlayerId; space: SpaceId; steps: number }
   | { kind: "girar_de_novo"; playerId: PlayerId; space: SpaceId }
   | { kind: "oferta"; playerId: PlayerId; space: SpaceId; item: OfertaItem; preco: number }

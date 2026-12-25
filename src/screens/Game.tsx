@@ -4,7 +4,7 @@ import {
   buyOffer, type GameEvent, type GameState, type PendingDecision,
 } from '../game/engine';
 import type { DecisionChoice } from '../game/types';
-import { colorOf, fmt, fmtSigned, ROULETTE_COLORS } from '../lib/format';
+import { colorOf, fmt, fmtSigned, ROULETTE_COLORS, SPACE_COLORS } from '../lib/format';
 import { clickSound, loseSound, spinSound, vibrate, winSound } from '../lib/sound';
 import { NumberGrid, WheelDisplay } from '../components/Roulette';
 import { commitTurnToRoom, eventFeedLines } from '../commit';
@@ -75,6 +75,8 @@ export function GameScreen({
   const ctxRef = useRef<TurnCtx | null>(null);
   const [tick, setTick] = useState(0);
 
+  const [dismissedNar, setDismissedNar] = useState<string | null>(null);
+  const nar = room.lastTurn ?? null;
   const names = useMemo(() => Object.fromEntries(game.players.map((p) => [p.id, p.nome])), [game]);
   const flags = room.flags[turnPlayer.id] ?? { vidaOpen: false, acaoOpen: false, hasHouse: false, married: false };
 
@@ -105,6 +107,7 @@ export function GameScreen({
   }
 
   function prepareTurn(roll: number) {
+    if (nar) setDismissedNar(nar.id);
     const seed = Math.floor(Math.random() * 2 ** 31);
     const lockedBets = lockBets(room);
     ctxRef.current = { roll, seed, answers: new Map(), origGame: structuredClone(game), lockedBets };
@@ -325,7 +328,7 @@ export function GameScreen({
     if (sentTurnIdxRef.current !== null && room.turnIdx !== sentTurnIdxRef.current) {
       const landed = game.players[sentTurnIdxRef.current];
       setResultSpace(landed?.pos ?? null);
-      setResultText(room.feed.slice(0, 3).map((f) => f.text));
+      setResultText(room.lastTurn?.lines?.length ? room.lastTurn.lines.slice(0, 4) : room.feed.slice(0, 3).map((f) => f.text));
       setPhase('result');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -371,22 +374,44 @@ export function GameScreen({
 
   function renderDecisionBody(d: PendingDecision) {
     if (d.kind === 'fork') {
+      const prevByOpt = new Map((d.preview ?? []).map((pv) => [pv.option, pv]));
       return (
-        <div className="choice-grid">
-          {d.options.map((opt) => {
-            const sp = BOARD_BY_ID.get(opt);
-            const label = d.at === 'S1'
-              ? (opt === 'N1' ? 'Negócios' : 'Faculdade')
-              : (opt === 'U24' ? 'Caminho longo (Polo Norte)' : opt === 'X1' ? 'Atalho do IMPEDIDO' : opt);
-            const sub = d.at === 'S1'
-              ? (opt === 'N1' ? 'Assistente · $12.000 já' : 'Profissões maiores · diploma $16.000')
-              : (sp?.texto ?? opt);
-            return (
-              <button key={opt} className="choice-card" onClick={() => answerPrompt(opt)}>
-                {label}<small>{sub}</small>
-              </button>
-            );
-          })}
+        <div className="stack">
+          <p className="small">Com este giro, cada caminho cai numa casa diferente — escolha sabendo o destino:</p>
+          <div className="choice-grid">
+            {d.options.map((opt) => {
+              const pv = prevByOpt.get(opt);
+              const label = d.at === 'S1'
+                ? (opt === 'N1' ? 'Negócios' : 'Faculdade')
+                : opt === 'U24' ? 'Caminho longo (Polo Norte)'
+                : opt === 'X1' ? 'Atalho do IMPEDIDO'
+                : opt === 'A1' ? 'Rota A'
+                : opt === 'B1' ? 'Rota B' : opt;
+              const sub = d.at === 'S1'
+                ? (opt === 'N1' ? 'Assistente · $12.000 já' : 'Profissões maiores · diploma $16.000')
+                : null;
+              const blocked = !!pv?.blocked;
+              return (
+                <button key={opt} className={`choice-card${blocked ? ' choice-blocked' : ''}`} disabled={blocked} onClick={() => answerPrompt(opt)}>
+                  <span>{label}</span>
+                  {sub && <small>{sub}</small>}
+                  {pv && (() => {
+                    const landSp = BOARD_BY_ID.get(pv.landingId);
+                    const pillBg = landSp ? (SPACE_COLORS[landSp.cor] ?? '#e8dcc3') : '#e8dcc3';
+                    return (
+                      <small className="fork-land">
+                        Para em <span className="fork-pill" style={{ background: pillBg, color: landSp?.cor === 'azul' || landSp?.cor === 'roxo' ? '#fff' : '#17301f' }}>{pv.landingId}</span>: {pv.landingTexto}
+                        {pv.stoppedEarly ? ' (PARE: para aqui mesmo)' : ''}
+                      </small>
+                    );
+                  })()}
+                  {pv?.viaProfissao && <small>Profissão: {pv.viaProfissao} — anda mais casas</small>}
+                  {pv?.occupiedPush && <small>Casa ocupada: segue até a próxima livre</small>}
+                  {blocked && <small className="fork-blocked-note">Bloqueada — {pv?.blockedNote}</small>}
+                </button>
+              );
+            })}
+          </div>
         </div>
       );
     }
@@ -536,8 +561,21 @@ export function GameScreen({
         {' '}· casa {turnPlayer.pos}{turnPlayer.skipNext ? ' (sem jogar)' : ''}
       </div>
 
+      {phase === 'idle' && nar && nar.id !== dismissedNar && nar.playerId !== turnPlayer.id && (
+        <div className="card stack narr-card" style={{ borderColor: nar.color }}>
+          <div className="row-between">
+            <b><span className="dot" style={{ background: nar.color, display: 'inline-block', verticalAlign: 'middle', marginRight: 8 }} />{nar.name} jogou{nar.roll ? ` · giro ${nar.roll}` : ''}</b>
+            <button className="btn btn-ghost" onClick={() => setDismissedNar(nar.id)}>Entendi</button>
+          </div>
+          {nar.toPos && <p className="small">Saiu de {nar.fromPos} e parou em <b>{nar.toPos}</b>: {nar.toTexto}</p>}
+          <div className="stack narr-lines">
+            {nar.lines.slice(0, 6).map((l, i) => <p key={i} className="small narr-line" style={{ animationDelay: `${i * 0.35}s` }}>{l}</p>)}
+          </div>
+        </div>
+      )}
+
       {phase === 'result' && landSpace && (
-        <div className="card space-card stack" style={{ borderLeftColor: colorOf(uiTurn?.color ?? '').hex }}>
+        <div className="card space-card stack" style={{ borderColor: colorOf(uiTurn?.color ?? '').hex }}>
           <p className="small">Você andou {rollShown} e parou em <b>{landSpace.id}</b></p>
           <p className="space-txt">{landSpace.texto}</p>
           {resultText.map((l, i) => <p key={i} className="small">{l}</p>)}

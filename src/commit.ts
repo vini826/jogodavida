@@ -27,7 +27,21 @@ export function eventFeedLines(events: GameEvent[], names: Record<string, string
       case 'sorte_win': push(`${who} acertou no Dia de Sorte e ganhou $300.000!`); break;
       case 'sorte_safe': push(`${who} guardou os $20.000 do Dia de Sorte.`); break;
       case 'bolsa_gain': push(`${who} lucrou na bolsa!`); break;
-      case 'bolsa_pay': case 'pay': break;
+      case 'din': case 'acoes': case 'com_seguro': case 'girar_x': case 'se_girou': {
+        const amt = Number(e.amount ?? 0);
+        if (amt > 0) push(e.type === 'girar_x' ? `${who} girou e recebeu ${fmt(amt)}.` : e.type === 'acoes' ? `${who} recebeu ${fmt(amt)} das ações.` : `${who} recebeu ${fmt(amt)}.`);
+        break;
+      }
+      case 'pay': {
+        const amt = Number(e.amount ?? 0);
+        if (amt > 0) push(e.toId ? `${who} pagou ${fmt(amt)} para ${names[e.toId] ?? ''}.` : `${who} pagou ${fmt(amt)}.`);
+        break;
+      }
+      case 'sorte_bet': {
+        const nums = Array.isArray(e.numbers) ? (e.numbers as unknown[]).join(' e ') : '';
+        if (nums) push(`${who} apostou nos números ${nums} no Dia de Sorte.`);
+        break;
+      }
       case 'pedagio_paid': push(`${who} pagou $24.000 de pedágio.`); break;
       case 'note_issued': push(`${who} pegou uma promissória.`); break;
       case 'wealth_draw': push(`${who} ganhou um cartão de riqueza (segredo!).`); break;
@@ -44,7 +58,7 @@ export function eventFeedLines(events: GameEvent[], names: Record<string, string
       default: break;
     }
   }
-  return lines.slice(0, 8);
+  return lines.slice(0, 10);
 }
 
 export interface CommitResult {
@@ -129,6 +143,21 @@ export function commitTurnToRoom(
   }
 
   const landEv = [...events].reverse().find((e) => e.type === 'land' && e.playerId === turnPlayerId);
+  const landedId = landEv?.spaceId ?? adj.players.find((p) => p.id === turnPlayerId)?.pos ?? null;
+  const landedSpace = landedId ? BOARD_BY_ID.get(landedId) : undefined;
+  room.lastTurn = {
+    id: `nar-${adj.turnCount}-${Date.now()}`,
+    playerId: turnPlayerId,
+    name: names[turnPlayerId] ?? '',
+    color: colorHex,
+    roll: roll >= 1 && roll <= 10 ? roll : null,
+    fromPos: origGame.players.find((p) => p.id === turnPlayerId)?.pos ?? '',
+    toPos: landedId,
+    toTexto: landedSpace?.texto ?? null,
+    path: events.filter((e) => e.type === 'step' && e.playerId === turnPlayerId).map((e) => e.spaceId ?? '').filter(Boolean),
+    lines,
+    ts: Date.now(),
+  };
   return {
     finalMoney: Object.fromEntries(adj.players.map((p) => [p.id, p.money])),
     landedSpaceId: landEv?.spaceId ?? adj.players.find((p) => p.id === turnPlayerId)?.pos ?? null,
